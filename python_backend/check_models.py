@@ -1,0 +1,21 @@
+import google.generativeai as genai
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+api_key = os.getenv("GEMINI_API_KEY")
+genai.configure(api_key="AIzaSyAJ03oMsRVscyJPcg0iUn6TtHIKAmypXNU")
+
+try:
+    with open("available_models.txt", "w") as f:
+        f.write("Checking models...\n")
+        try:
+            for m in genai.list_models():
+                if 'generateContent' in m.supported_generation_methods:
+                    f.write(f"{m.name}\n")
+        except Exception as inner_e:
+            f.write(f"Error looping models: {inner_e}\n")
+    print("Done listing.")
+except Exception as e:
+    print(f"Error: {e}")
