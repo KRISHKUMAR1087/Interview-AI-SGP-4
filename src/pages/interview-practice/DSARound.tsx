@@ -663,15 +663,6 @@ const DSARound = () => {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={handleAIRun}
-                    disabled={isRunning}
-                    className="h-8 bg-purple-600 hover:bg-purple-700 text-white"
-                  >
-                    <Sparkles className="w-3 h-3 mr-2" />
-                    AI Run
-                  </Button>
-                  <Button
-                    size="sm"
                     onClick={handleSubmit}
                     disabled={isRunning}
                     className="h-8 bg-green-600 hover:bg-green-700 text-white"

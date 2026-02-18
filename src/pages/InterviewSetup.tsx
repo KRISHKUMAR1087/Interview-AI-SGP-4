@@ -63,7 +63,6 @@ export default function InterviewSetup() {
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [selectedRole, setSelectedRole] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
-  const [selectedMode, setSelectedMode] = useState<"standard" | "voice" | "python">("standard");
 
   const toggleType = (id: string) => {
     // Single select mode
@@ -82,11 +81,8 @@ export default function InterviewSetup() {
     if (step < 4) {
       setStep(step + 1);
     } else {
-      let targetPath = "/interview/session";
-      if (selectedMode === "voice") targetPath = "/interview/voice";
-      if (selectedMode === "python") targetPath = "/interview/python";
-
-      navigate(targetPath, {
+      // Navigate to unified interview session
+      navigate("/interview/session", {
         state: {
           categories: selectedTypes,
           type: selectedTypes[0],
@@ -244,60 +240,35 @@ export default function InterviewSetup() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                Select Interviewer
+                Ready to Start?
               </h1>
               <p className="text-muted-foreground mb-8">
-                Choose your AI interviewer persona
+                You're all set for your AI-powered interview experience
               </p>
 
-              <div className="space-y-4">
-                <button
-                  onClick={() => setSelectedMode("standard")}
-                  className={`w-full p-6 rounded-xl border-2 transition-all duration-200 text-left flex items-center gap-4 ${selectedMode === "standard"
-                    ? "border-primary bg-primary/10"
-                    : "border-white/10 hover:border-white/20 bg-card"
-                    }`}
-                >
-                  <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center">
-                    <Users className="w-6 h-6 text-blue-400" />
+              <div className="p-6 rounded-xl border-2 border-primary bg-primary/10">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center flex-shrink-0">
+                    <Sparkles className="w-6 h-6 text-white" />
                   </div>
                   <div>
-                    <h3 className="font-semibold text-lg">Standard Interview</h3>
-                    <p className="text-sm text-muted-foreground">Classic structured interview format</p>
+                    <h3 className="font-semibold text-lg mb-2">AI Interview Pro</h3>
+                    <ul className="space-y-2 text-sm text-muted-foreground">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-primary" />
+                        Classic structured interview format
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-primary" />
+                        Real-time voice interaction with professional HR persona
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-primary" />
+                        Adaptive questions with comprehensive scoring
+                      </li>
+                    </ul>
                   </div>
-                </button>
-
-                <button
-                  onClick={() => setSelectedMode("voice")}
-                  className={`w-full p-6 rounded-xl border-2 transition-all duration-200 text-left flex items-center gap-4 ${selectedMode === "voice"
-                    ? "border-purple-500 bg-purple-500/10"
-                    : "border-white/10 hover:border-purple-500/20 bg-card"
-                    }`}
-                >
-                  <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center">
-                    <Sparkles className="w-6 h-6 text-purple-400" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-lg text-purple-400">Mira (Voice Agent)</h3>
-                    <p className="text-sm text-muted-foreground">Indian HR persona with real-time voice</p>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => setSelectedMode("python")}
-                  className={`w-full p-6 rounded-xl border-2 transition-all duration-200 text-left flex items-center gap-4 ${selectedMode === "python"
-                    ? "border-green-500 bg-green-500/10"
-                    : "border-white/10 hover:border-green-500/20 bg-card"
-                    }`}
-                >
-                  <div className="w-12 h-12 rounded-full bg-green-500/20 flex items-center justify-center">
-                    <Code className="w-6 h-6 text-green-400" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-lg text-green-400">Python AI System (Deep Dive)</h3>
-                    <p className="text-sm text-muted-foreground">15-Question Adaptive Interview with Scoring</p>
-                  </div>
-                </button>
+                </div>
               </div>
             </motion.div>
           )}

@@ -186,4 +186,75 @@ CREATE TABLE IF NOT EXISTS public.question_bank (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
 );
 
+-- 12. User Progress Tracking Table (Unified Progress Dashboard)
+CREATE TABLE IF NOT EXISTS public.user_progress (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES public.users(id) ON DELETE CASCADE NOT NULL UNIQUE,
+    
+    -- Overall Statistics
+    total_interviews_completed INTEGER DEFAULT 0,
+    average_interview_score DECIMAL(5, 2) DEFAULT 0,
+    
+    -- Aptitude Stats
+    aptitude_tests_attempted INTEGER DEFAULT 0,
+    aptitude_best_score INTEGER DEFAULT 0,
+    aptitude_average_score DECIMAL(5, 2) DEFAULT 0,
+    
+    -- DSA Stats
+    dsa_problems_solved INTEGER DEFAULT 0,
+    dsa_problems_attempted INTEGER DEFAULT 0,
+    dsa_easy_solved INTEGER DEFAULT 0,
+    dsa_medium_solved INTEGER DEFAULT 0,
+    dsa_hard_solved INTEGER DEFAULT 0,
+    
+    -- Course Stats
+    courses_enrolled INTEGER DEFAULT 0,
+    courses_completed INTEGER DEFAULT 0,
+    courses_in_progress INTEGER DEFAULT 0,
+    
+    -- Interview Performance Stats
+    interview_technical_avg DECIMAL(5, 2) DEFAULT 0,
+    interview_communication_avg DECIMAL(5, 2) DEFAULT 0,
+    interview_problem_solving_avg DECIMAL(5, 2) DEFAULT 0,
+    interview_confidence_avg DECIMAL(5, 2) DEFAULT 0,
+    
+    -- Time Tracking
+    total_study_hours DECIMAL(8, 2) DEFAULT 0,
+    last_activity TIMESTAMP WITH TIME ZONE,
+    
+    -- Streaks
+    current_study_streak INTEGER DEFAULT 0,
+    longest_study_streak INTEGER DEFAULT 0,
+    last_study_date DATE,
+    
+    -- Timestamps
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
+);
+
+-- Create Index for User Progress
+CREATE INDEX IF NOT EXISTS idx_user_progress_user_id ON public.user_progress(user_id);
+
+-- Create Trigger to Update Timestamp for User Progress
+CREATE TRIGGER update_user_progress_updated_at
+    BEFORE UPDATE ON public.user_progress
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Create Function to Auto-Insert Progress on User Creation
+CREATE OR REPLACE FUNCTION create_user_progress()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO public.user_progress(user_id)
+    VALUES (NEW.id);
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create Trigger to Create Progress Record on New User Signup
+CREATE TRIGGER create_progress_on_user_signup
+    AFTER INSERT ON public.users
+    FOR EACH ROW
+    EXECUTE FUNCTION create_user_progress();
+
 -- End of Script
