@@ -26,6 +26,6 @@ npm start
 
 ### 3. Python Backend
 ```bash
-cd backend_python
+cd python_backend
 pip install -r requirements.txt
 python -m uvicorn main:app --reload --port 8000
