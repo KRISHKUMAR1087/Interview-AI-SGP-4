@@ -17,6 +17,8 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import api from "@/services/api";
+import { useExamSecurity } from "@/hooks/useExamSecurity";
+import { ExamSecurityBanner } from "@/components/ExamSecurityBanner";
 
 // --- Types & Interfaces ---
 
@@ -50,6 +52,7 @@ export default function InterviewSession() {
   const [transcript, setTranscript] = useState("");
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [violationCount, setViolationCount] = useState(0);
 
   // Helper to determine current category based on index
   const getCurrentCategory = (index: number) => {
@@ -77,6 +80,29 @@ export default function InterviewSession() {
   const [isVideoOn, setIsVideoOn] = useState(true);
   const [permissionError, setPermissionError] = useState("");
   const [stream, setStream] = useState<MediaStream | null>(null);
+
+  // Initialize exam security
+  const { getViolationCount, resetViolationCount } = useExamSecurity({
+    enabled: !isLoading,
+    onSecurityViolation: (violationType) => {
+      setViolationCount(prev => prev + 1);
+      console.warn(`Interview Security Violation: ${violationType}`);
+    },
+    disableScreenCapture: true,
+    disableKeybinds: true,
+    enforceFullscreen: false,
+    disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
+  });
+
+  // Update violation count from hook
+  useEffect(() => {
+    if (!isLoading) {
+      const interval = setInterval(() => {
+        setViolationCount(getViolationCount());
+      }, 500);
+      return () => clearInterval(interval);
+    }
+  }, [isLoading, getViolationCount]);
 
   // Live Data & History
   const [interviewHistory, setInterviewHistory] = useState<any[]>([]);
@@ -538,6 +564,15 @@ export default function InterviewSession() {
       <main className="flex-grow p-4 overflow-hidden flex flex-col items-center justify-center">
         <div className="flex flex-col w-full max-w-6xl h-full gap-4">
 
+          {/* Security Banner */}
+          <ExamSecurityBanner
+            title="AI Interview - Security Active"
+            showCamera={true}
+            cameraActive={isVideoOn}
+            showViolationCount={true}
+            violationCount={violationCount}
+          />
+
           {/* Video Grid */}
           <div className="grid lg:grid-cols-2 gap-4 flex-grow min-h-0">
 
@@ -599,6 +634,12 @@ export default function InterviewSession() {
 
             {/* User Camera Pane */}
             <div className="glass-card p-0 flex flex-col relative overflow-hidden rounded-2xl border border-white/10 bg-black h-full">
+              {/* Protected Label */}
+              <div className="absolute top-3 right-3 z-10 flex items-center gap-2 bg-black/60 backdrop-blur-md px-2 py-1 rounded-lg border border-green-500/30">
+                <div className="w-2 h-2 rounded-full bg-green-500" />
+                <span className="text-[10px] font-medium text-green-400 uppercase tracking-wider">Encrypted</span>
+              </div>
+
               {isVideoOn && !permissionError ? (
                 <video
                   ref={videoRef}

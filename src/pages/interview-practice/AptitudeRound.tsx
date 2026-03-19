@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { Progress } from "@/components/ui/progress";
 import { ArrowLeft, CheckCircle2, XCircle, Brain, Target, Zap } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { beginnerQuestions, moderateQuestions, highQuestions, Question } from "@/data/aptitudeQuestions";
+import { useExamSecurity } from "@/hooks/useExamSecurity";
+import { ExamSecurityBanner } from "@/components/ExamSecurityBanner";
 
 type Level = "beginner" | "moderate" | "high";
 
@@ -20,6 +22,31 @@ const AptitudeRound = () => {
     const [currentQuestion, setCurrentQuestion] = useState(0);
     const [formattedAnswers, setFormattedAnswers] = useState<{ [key: number]: number }>({});
     const [showResults, setShowResults] = useState(false);
+    const [violationCount, setViolationCount] = useState(0);
+    const [examStarted, setExamStarted] = useState(false);
+
+    // Initialize exam security
+    const { getViolationCount, resetViolationCount } = useExamSecurity({
+        enabled: examStarted && selectedLevel !== null,
+        onSecurityViolation: (violationType) => {
+            setViolationCount(prev => prev + 1);
+            console.warn(`Aptitude Exam Security Violation: ${violationType}`);
+        },
+        disableScreenCapture: true,
+        disableKeybinds: true,
+        enforceFullscreen: false,
+        disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
+    });
+
+    // Update violation count from hook
+    useEffect(() => {
+        if (examStarted) {
+            const interval = setInterval(() => {
+                setViolationCount(getViolationCount());
+            }, 500);
+            return () => clearInterval(interval);
+        }
+    }, [examStarted, getViolationCount]);
 
     const getQuestions = (): Question[] => {
         switch (selectedLevel) {
@@ -37,6 +64,8 @@ const AptitudeRound = () => {
         setCurrentQuestion(0);
         setFormattedAnswers({});
         setShowResults(false);
+        setExamStarted(true);
+        resetViolationCount();
     };
 
     const handleSelect = (optionIndex: number) => {
@@ -242,7 +271,14 @@ const AptitudeRound = () => {
                     Back to Levels
                 </Button>
 
-                <Card className="max-w-3xl mx-auto border-white/10">
+                <ExamSecurityBanner
+                    title="Aptitude Exam - Security Active"
+                    showCamera={false}
+                    showViolationCount={true}
+                    violationCount={violationCount}
+                />
+
+                <Card className="max-w-3xl mx-auto border-white/10 mt-4">
                     <CardHeader>
                         <div className="flex justify-between items-center mb-4">
                             <CardTitle>

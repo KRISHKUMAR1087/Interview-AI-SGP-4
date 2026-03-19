@@ -19,7 +19,7 @@ npm run dev
 
 ### 2. Node.js Backend
 ```bash
-cd backend_node
+cd backend
 npm install
 npm start
 ```
@@ -27,7 +27,7 @@ npm start
 ### 3. Python Backend
 ```bash
 cd python_backend
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python -m uvicorn main:app --reload --port 8000
 
 this is test github.
