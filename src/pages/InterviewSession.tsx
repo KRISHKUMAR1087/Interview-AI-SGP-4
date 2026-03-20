@@ -337,72 +337,99 @@ export default function InterviewSession() {
         role: role || "Software Engineer"
       }, { headers });
 
-      if (evalResponse.data.success) {
-        const { feedback, scores, ideal_answer } = evalResponse.data.data;
-
-        // Update history and scores
-        const newHistoryItem = {
-          question: currentQuestionText,
-          answer: transcript || "(No answer provided)",
-          feedback: feedback,
-          scores: scores,
-          category: currentCategory
-        };
-
-        setInterviewHistory(prev => [...prev, newHistoryItem]);
-        setScores(prev => ({
-          technical: prev.technical + (scores.technical || 0),
-          communication: prev.communication + (scores.communication || 0),
-          confidence: prev.confidence + (scores.confidence || 0),
-          count: prev.count + 1
-        }));
-
-        setLastScores({
-          technical: scores.technical || 0,
-          communication: scores.communication || 0,
-          confidence: scores.confidence || 0,
-          problemSolving: 0 // Python backend currently doesn't return this, can update AI service later or derive it
-        });
-
-        setPhase("feedback");
-
-        // 2. Generate Next Question (Python Backend)
-        // We do this while speaking feedback to save time, or after.
-        // Let's do it after for simplicity in logic, or parallel if we want speed.
-
-        speak(feedback, async () => {
-          // Check if we reached question limit (15)
-          if (currentQuestionIndex + 1 >= 15) {
-            setPhase("completed");
-            handleFinishInterview([...interviewHistory, newHistoryItem]);
-          } else {
-            // Fetch Next Question
-            try {
-              const nextQResponse = await api.post(PYTHON_API_URL + '/generate-question', {
-                role: role || "Software Engineer",
-                type: type || "Behavioral",
-                category: nextCategory,
-                history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`) // Send simplified history context
-              }, { headers });
-
-              if (nextQResponse.data.success) {
-                const nextQuestion = nextQResponse.data.question;
-                setCurrentQuestionIndex(prev => prev + 1);
-                setCurrentQuestionText(nextQuestion);
-                askQuestion(nextQuestion);
-              }
-            } catch (err) {
-              console.error("Error generating next question:", err);
-              toast.error("Failed to generate next question.");
-            }
-          }
-        });
-
+      if (!evalResponse.data) {
+        throw new Error('No response data from evaluation');
       }
+
+      if (!evalResponse.data.success) {
+        console.error("Evaluation failed:", evalResponse.data);
+        toast.error("Failed to evaluate answer. Please try again.");
+        setPhase("listening");
+        return;
+      }
+
+      const evalData = evalResponse.data.data;
+      if (!evalData) {
+        throw new Error('No evaluation data in response');
+      }
+
+      // Safely extract scores with defaults
+      const scores = evalData.scores || { technical: 0, communication: 0, confidence: 0 };
+      const feedback = evalData.feedback || "Good attempt. Let's move to the next question.";
+      const ideal_answer = evalData.ideal_answer || "";
+
+      // Validate scores
+      const validScores = {
+        technical: Math.min(100, Math.max(0, scores.technical || 0)),
+        communication: Math.min(100, Math.max(0, scores.communication || 0)),
+        confidence: Math.min(100, Math.max(0, scores.confidence || 0))
+      };
+
+      // Update history and scores
+      const newHistoryItem = {
+        question: currentQuestionText,
+        answer: transcript || "(No answer provided)",
+        feedback: feedback,
+        scores: validScores,
+        category: currentCategory
+      };
+
+      setInterviewHistory(prev => [...prev, newHistoryItem]);
+      setScores(prev => ({
+        technical: prev.technical + validScores.technical,
+        communication: prev.communication + validScores.communication,
+        confidence: prev.confidence + validScores.confidence,
+        count: prev.count + 1
+      }));
+
+      setLastScores({
+        technical: validScores.technical,
+        communication: validScores.communication,
+        confidence: validScores.confidence,
+        problemSolving: 0
+      });
+
+      setPhase("feedback");
+
+      // 2. Generate Next Question (Python Backend)
+      speak(feedback, async () => {
+        // Check if we reached question limit (15)
+        if (currentQuestionIndex + 1 >= 15) {
+          setPhase("completed");
+          handleFinishInterview([...interviewHistory, newHistoryItem]);
+        } else {
+          // Fetch Next Question
+          try {
+            const nextQResponse = await api.post(PYTHON_API_URL + '/generate-question', {
+              role: role || "Software Engineer",
+              type: type || "Behavioral",
+              category: nextCategory,
+              history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`)
+            }, { headers });
+
+            if (nextQResponse.data && nextQResponse.data.success && nextQResponse.data.question) {
+              const nextQuestion = nextQResponse.data.question;
+              setCurrentQuestionIndex(prev => prev + 1);
+              setCurrentQuestionText(nextQuestion);
+              askQuestion(nextQuestion);
+            } else {
+              throw new Error("Invalid question response format");
+            }
+          } catch (err) {
+            console.error("Error generating next question:", err);
+            toast.error("Failed to generate next question. Please try refreshing or restarting.");
+            // Option to retry or move to results
+            setTimeout(() => {
+              handleFinishInterview([...interviewHistory, newHistoryItem]);
+            }, 2000);
+          }
+        }
+      });
+
     } catch (error) {
       console.error("Error processing answer:", error);
-      toast.error("Error processing answer. Please try again.");
-      setPhase("listening"); // Allow retry
+      toast.error(`Error processing answer: ${error instanceof Error ? error.message : "Unknown error"}`);
+      setPhase("listening");
     }
   };
 

@@ -9,10 +9,9 @@ load_dotenv()
 # Ensure GEMINI_API_KEY is set in your .env file
 api_key = os.getenv("GEMINI_API_KEY")
 if not api_key:
-    # Fallback or error logging could go here
-    print("Warning: GEMINI_API_KEY not found in environment variables.")
+    raise ValueError("⚠️ GEMINI_API_KEY not found in environment variables. Add it to python_backend/.env")
 
-client = genai.Client(api_key="AIzaSyAJ03oMsRVscyJPcg0iUn6TtHIKAmypXNU")
+client = genai.Client(api_key=api_key)
 
 # Use the requested model
 MODEL_ID = "gemini-2.0-flash"
