@@ -132,3 +132,101 @@ exports.login = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server Error' });
   }
 };
+
+// Store reset tokens temporarily (in production, use Redis or database)
+const resetTokens = new Map();
+
+exports.forgotPassword = async (req, res) => {
+  const { email } = req.body;
+
+  try {
+    if (!email || !email.trim()) {
+      return res.status(400).json({ success: false, message: 'Email is required' });
+    }
+
+    // Check if user exists
+    const result = await db.query('SELECT id, name FROM users WHERE email = $1', [email]);
+    if (result.rows.length === 0) {
+      // Don't reveal if email exists for security
+      return res.status(200).json({ 
+        success: true, 
+        message: 'If an account exists with this email, a reset code has been sent.' 
+      });
+    }
+
+    const user = result.rows[0];
+
+    // Generate a 6-digit reset code
+    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+    
+    // Store reset token with 30-minute expiration (1800000 ms)
+    resetTokens.set(resetCode, {
+      userId: user.id,
+      email: email,
+      expiresAt: Date.now() + 1800000
+    });
+
+    // TODO: Send email with reset code
+    // For development, log the reset code to console
+    console.log(`\n🔐 PASSWORD RESET REQUEST for ${email}`);
+    console.log(`Reset Code: ${resetCode}`);
+    console.log(`Valid for 30 minutes\n`);
+
+    return res.status(200).json({ 
+      success: true, 
+      message: 'Reset code sent to your email. Check console for dev code.' 
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Server Error' });
+  }
+};
+
+exports.resetPassword = async (req, res) => {
+  const { resetCode, newPassword } = req.body;
+
+  try {
+    if (!resetCode || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Reset code and password are required' });
+    }
+
+    // Validate reset code
+    const tokenData = resetTokens.get(resetCode);
+    if (!tokenData) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired reset code' });
+    }
+
+    // Check if token is expired
+    if (Date.now() > tokenData.expiresAt) {
+      resetTokens.delete(resetCode);
+      return res.status(400).json({ success: false, message: 'Reset code has expired. Please request a new one.' });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    }
+
+    // Hash new password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    // Update user password
+    await db.query(
+      'UPDATE users SET password_hash = $1 WHERE id = $2',
+      [hashedPassword, tokenData.userId]
+    );
+
+    // Delete the used reset token
+    resetTokens.delete(resetCode);
+
+    console.log(`✅ Password reset successful for user ID: ${tokenData.userId}`);
+
+    return res.status(200).json({ 
+      success: true, 
+      message: 'Password has been reset successfully. You can now sign in with your new password.' 
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Server Error' });
+  }
+};

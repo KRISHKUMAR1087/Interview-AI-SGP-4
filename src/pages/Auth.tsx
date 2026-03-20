@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { Sparkles, Mail, Lock, User, ArrowRight, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { ForgotPasswordDialog } from "@/components/ForgotPasswordDialog";
 import { z } from "zod";
 
 const emailSchema = z.string().email("Please enter a valid email address");
@@ -19,6 +20,7 @@ export default function Auth() {
   const [fullName, setFullName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
 
   const { signIn, signUp, signInWithGoogle, user, loading } = useAuth();
   const navigate = useNavigate();
@@ -259,6 +261,17 @@ export default function Auth() {
               {errors.password && (
                 <p className="text-xs text-destructive">{errors.password}</p>
               )}
+              {!isSignUp && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsForgotPasswordOpen(true)}
+                    className="text-xs text-primary/80 hover:text-primary transition-colors"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
             </div>
 
             <Button
@@ -294,6 +307,11 @@ export default function Auth() {
           </p>
         </div>
       </motion.div>
+
+      <ForgotPasswordDialog
+        isOpen={isForgotPasswordOpen}
+        onOpenChange={setIsForgotPasswordOpen}
+      />
     </div>
   );
 }
