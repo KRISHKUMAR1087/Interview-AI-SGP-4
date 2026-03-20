@@ -65,6 +65,10 @@ class GenerateQuestionRequest(BaseModel):
     category: str
     history: list = []
     difficulty: str = "Medium"
+    topics: list = None  # New: specific topics to focus on
+    focus_areas: list = None  # New: role-specific focus areas
+    question_index: int = 1  # New: current question number
+    total_questions: int = 15  # New: total questions in interview
 
 class EvaluateAnswerRequest(BaseModel):
     question: str
@@ -151,7 +155,11 @@ def generate_question_endpoint(req: GenerateQuestionRequest):
             category=req.category,
             history=req.history,
             difficulty=req.difficulty,
-            context=context
+            context=context,
+            topics=req.topics,
+            focus_areas=req.focus_areas,
+            question_index=req.question_index,
+            total_questions=req.total_questions
         )
         
         if not question:
@@ -283,3 +291,12 @@ def create_question_bank_item(req: QuestionBankRequest, db: Session = Depends(ge
         return {"success": True, "message": "Added to bank"}
     except Exception as e:
          raise HTTPException(status_code=500, detail=str(e))
+
+# Health Check Endpoints
+@app.get("/")
+def root():
+    return {"message": "AI Interview Pro Python Backend is Running"}
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "service": "Python Backend", "port": 8000}

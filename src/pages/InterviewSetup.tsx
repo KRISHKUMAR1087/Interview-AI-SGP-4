@@ -12,6 +12,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import InterviewConfigDialog from "@/components/InterviewConfigDialog";
 
 const interviewTypes = [
   {
@@ -59,6 +60,7 @@ const companies = [
 export default function InterviewSetup() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
+  const [showConfigDialog, setShowConfigDialog] = useState(false);
   // Change selectedType to array of strings
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [selectedRole, setSelectedRole] = useState<string | null>(null);
@@ -81,16 +83,25 @@ export default function InterviewSetup() {
     if (step < 4) {
       setStep(step + 1);
     } else {
-      // Navigate to unified interview session
-      navigate("/interview/session", {
-        state: {
-          categories: selectedTypes,
-          type: selectedTypes[0],
-          role: selectedRole,
-          company: selectedCompany
-        }
-      });
+      // Show configuration dialog instead of navigating directly
+      setShowConfigDialog(true);
     }
+  };
+
+  const handleConfigStart = (config: any) => {
+    // Navigate to interview session with complete config
+    navigate("/interview/session", {
+      state: {
+        categories: config.topics,
+        type: selectedTypes[0],
+        role: selectedRole,
+        company: selectedCompany,
+        difficulty: config.difficulty,
+        questionCount: config.questionCount,
+        focusAreas: config.focusAreas,
+        topics: config.topics
+      }
+    });
   };
 
   return (
@@ -294,6 +305,15 @@ export default function InterviewSetup() {
           </div>
         </div>
       </main>
+
+      {/* Interview Configuration Dialog */}
+      <InterviewConfigDialog
+        open={showConfigDialog}
+        onConfigStart={handleConfigStart}
+        role={selectedRole || ""}
+        type={selectedTypes[0] === "behavioral" ? "Behavioral" : selectedTypes[0] === "technical" ? "Technical" : "Case Study"}
+        company={selectedCompany || ""}
+      />
     </div>
   );
 }

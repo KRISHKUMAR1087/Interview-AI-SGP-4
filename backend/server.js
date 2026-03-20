@@ -21,6 +21,11 @@ app.get('/', (req, res) => {
   res.send('AI Interview Pro Backend is Running');
 });
 
+// Health Check Endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', service: 'Node Backend', port: PORT });
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', require('./src/routes/adminRoutes'));
