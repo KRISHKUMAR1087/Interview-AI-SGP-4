@@ -7,9 +7,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL") or "sqlite:///./interview.db"
-print(f"DATABASE_URL: {DATABASE_URL}")
-print(f"DATABASE_URL type: {type(DATABASE_URL)}")
-print(f"DATABASE_URL is None: {DATABASE_URL is None}")
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
