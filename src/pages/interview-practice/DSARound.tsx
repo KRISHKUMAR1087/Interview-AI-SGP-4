@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Navbar } from "@/components/landing/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { dsaQuestions, Question } from "@/data/dsaQuestions";
+import { useExamSecurity } from "@/hooks/useExamSecurity";
+import { ExamSecurityBanner } from "@/components/ExamSecurityBanner";
 
 /* -------------------- CODE SNIPPETS -------------------- */
 const languageSnippets: Record<string, string> = {
@@ -88,6 +90,31 @@ const DSARound = () => {
   const [submissionResults, setSubmissionResults] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("description");
   const [isRunning, setIsRunning] = useState(false);
+  const [violationCount, setViolationCount] = useState(0);
+  const [examStarted, setExamStarted] = useState(false);
+
+  // Initialize exam security
+  const { getViolationCount, resetViolationCount } = useExamSecurity({
+    enabled: examStarted && selectedQuestionId !== null,
+    onSecurityViolation: (violationType) => {
+      setViolationCount(prev => prev + 1);
+      console.warn(`DSA Exam Security Violation: ${violationType}`);
+    },
+    disableScreenCapture: true,
+    disableKeybinds: true,
+    enforceFullscreen: false,
+    disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
+  });
+
+  // Update violation count from hook
+  useEffect(() => {
+    if (examStarted) {
+      const interval = setInterval(() => {
+        setViolationCount(getViolationCount());
+      }, 500);
+      return () => clearInterval(interval);
+    }
+  }, [examStarted, getViolationCount]);
 
   // Derived
   const currentQuestionIdx = selectedQuestionId
@@ -104,6 +131,10 @@ const DSARound = () => {
     setOutput(null);
     setSubmissionResults(null);
     setActiveTab("description");
+    if (!examStarted) {
+      setExamStarted(true);
+      resetViolationCount();
+    }
   };
 
   const handleLanguageChange = (lang: string) => {
@@ -435,8 +466,16 @@ const DSARound = () => {
       <Navbar />
 
       <div className="container mx-auto px-4 pt-20 pb-6 flex-1">
+        {/* SECURITY BANNER */}
+        <ExamSecurityBanner
+          title="DSA Challenge - Security Active"
+          showCamera={false}
+          showViolationCount={true}
+          violationCount={violationCount}
+        />
+
         {/* HEADER */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 mt-4">
           <div className="flex items-center gap-4">
             <Button
               variant="ghost"
