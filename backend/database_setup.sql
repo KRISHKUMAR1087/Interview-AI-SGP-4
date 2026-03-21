@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS public.courses (
     category TEXT,
     difficulty TEXT,
     image_url TEXT,
+    video_url TEXT,
+    pdf_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
 );
