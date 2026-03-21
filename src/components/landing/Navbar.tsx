@@ -26,9 +26,7 @@ export function Navbar() {
   const navItems = [
     { name: "Features", href: "/#features" },
     { name: "How it Works", href: "/#how-it-works" },
-  ];
-
-  return (
+  ];  return (
     <motion.nav
       initial={{ y: -20, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
