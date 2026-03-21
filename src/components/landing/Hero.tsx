@@ -79,6 +79,10 @@ export function Hero() {
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
+            <Button variant="heroOutline" size="lg">
+              <Play className="w-4 h-4" />
+              Watch Demo
+            </Button>
           </motion.div>
 
           {/* Trust Indicators */}
