@@ -24,7 +24,7 @@ export const useExamSecurity = (options: UseExamSecurityOptions = {}) => {
     disableScreenCapture = true,
     disableKeybinds = true,
     enforceFullscreen = false,
-    disabledKeybinds = ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
+    disabledKeybinds = ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12', 'alt+tab', 'ctrl+t', 'ctrl+shift+t']
   } = options;
 
   const violationCountRef = useRef(0);
@@ -116,6 +116,38 @@ export const useExamSecurity = (options: UseExamSecurityOptions = {}) => {
         blockScreenshot('fn-printscreen');
         return false;
       }
+
+      // Block Mac Command+Shift+3 (screenshot)
+      if (e.metaKey && e.shiftKey && (e.key === '3' || e.code === 'Digit3')) {
+        e.preventDefault();
+        e.stopPropagation();
+        blockScreenshot('mac-cmd-shift-3');
+        return false;
+      }
+
+      // Block Mac Command+Shift+4 (screenshot selection)
+      if (e.metaKey && e.shiftKey && (e.key === '4' || e.code === 'Digit4')) {
+        e.preventDefault();
+        e.stopPropagation();
+        blockScreenshot('mac-cmd-shift-4');
+        return false;
+      }
+
+      // Block Mac Command+Shift+5 (screenshot with options)
+      if (e.metaKey && e.shiftKey && (e.key === '5' || e.code === 'Digit5')) {
+        e.preventDefault();
+        e.stopPropagation();
+        blockScreenshot('mac-cmd-shift-5');
+        return false;
+      }
+
+      // Block Windows + Shift + S (Windows screenshot tool)
+      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        blockScreenshot('windows-shift-s');
+        return false;
+      }
     }
 
     // ===== KEYBOARD SHORTCUTS PROTECTION =====
@@ -132,7 +164,10 @@ export const useExamSecurity = (options: UseExamSecurityOptions = {}) => {
              (disabled.toLowerCase() === 'ctrl+shift+i' && keybind === 'ctrl+shift+i') ||
              (disabled.toLowerCase() === 'ctrl+shift+c' && keybind === 'ctrl+shift+c') ||
              (disabled.toLowerCase() === 'ctrl+shift+j' && keybind === 'ctrl+shift+j') ||
-             (disabled.toLowerCase() === 'f12' && keybind === 'f12');
+             (disabled.toLowerCase() === 'f12' && keybind === 'f12') ||
+             (disabled.toLowerCase() === 'alt+tab' && keybind === 'alt+tab') ||
+             (disabled.toLowerCase() === 'ctrl+t' && keybind === 'ctrl+t') ||
+             (disabled.toLowerCase() === 'ctrl+shift+t' && keybind === 'ctrl+shift+t');
     });
 
     if (isDisabled) {
@@ -148,7 +183,10 @@ export const useExamSecurity = (options: UseExamSecurityOptions = {}) => {
         'ctrl+shift+i': 'Developer tools are disabled during exam',
         'ctrl+shift+c': 'Inspector is disabled during exam',
         'ctrl+shift+j': 'Console is disabled during exam',
-        'f12': 'Developer tools are disabled during exam'
+        'f12': 'Developer tools are disabled during exam',
+        'alt+tab': 'Switching tabs/windows is not allowed during exam. Please focus on the interview.',
+        'ctrl+t': 'Opening new tabs is not allowed during exam',
+        'ctrl+shift+t': 'Restoring closed tabs is not allowed during exam'
       }[keybind] || `This action is not allowed during exam (${keybind})`;
 
       toast.error(violationMessage);

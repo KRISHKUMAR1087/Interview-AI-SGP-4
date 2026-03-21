@@ -14,13 +14,34 @@ Disabled the following keyboard shortcuts during active exams:
 - **Ctrl+Shift+C** - Inspect Element
 - **Ctrl+Shift+J** - Console
 - **F12** - Developer Tools
+- **Alt+Tab** - Tab/Window switching (prevents cheating by looking at other windows)
+- **Ctrl+T** - Open new tab (prevents quick internet searches)
+- **Ctrl+Shift+T** - Restore closed tab (prevents accessing previously closed tabs)
 - **Right-Click** - Context menu (disabled to prevent copying)
 
 ### 2. **Screenshot & Screen Recording Prevention**
-- Print Screen key is blocked
+Comprehensive screenshot blocking across all platforms:
+
+**Windows Screenshot Methods Blocked:**
+- Print Screen key
+- Shift + Print Screen (window screenshot)
+- Ctrl + Print Screen (clipboard)
+- Windows + Shift + S (Windows 11 screenshot tool)
+- Windows + Print Screen (Windows 10/11)
+- Ctrl + P (Print dialog)
+
+**Mac Screenshot Methods Blocked:**
+- Command + Shift + 3 (full screenshot)
+- Command + Shift + 4 (partial screenshot)
+- Command + Shift + 5 (screenshot with options)
+- Fn + Print Screen
+
+**General Protections:**
 - Copy/Cut/Paste events are intercepted and prevented
+- Canvas screenshot extraction is blocked (toDataURL, toBlob)
 - Drag-and-drop operations are disabled
 - Exam content cannot be extracted via clipboard
+- Print functionality is disabled
 
 ### 3. **Camera Protection & Monitoring**
 - Camera access is secured during interview sessions

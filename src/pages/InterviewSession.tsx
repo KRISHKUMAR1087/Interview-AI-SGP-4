@@ -18,6 +18,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import api from "@/services/api";
 import { sarvamAI } from "@/services/sarvamAI";
+import { transcriptionService } from "@/services/transcriptionService";
 import { useExamSecurity } from "@/hooks/useExamSecurity";
 
 // --- Types & Interfaces ---
@@ -95,7 +96,7 @@ export default function InterviewSession() {
     disableScreenCapture: true,
     disableKeybinds: true,
     enforceFullscreen: false,
-    disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
+    disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12', 'alt+tab', 'ctrl+t', 'ctrl+shift+t']
   });
 
   // Update violation count from hook
@@ -152,69 +153,74 @@ export default function InterviewSession() {
           navigate("/login");
           return;
         }
-        const headers = { 'x-auth-token': token };
 
-        // 1. Determine initial category
+        // Determine initial category
         const initialCategory = getCurrentCategory(0);
 
-        console.log("🚀 Starting interview with config:", {
+        console.log("🚀 Starting Interview:", {
           role: role || "Software Engineer",
-          type: type || "Behavioral",
+          type: type || "Behavioral",  
           category: initialCategory,
           difficulty: interviewDifficulty,
-          topics: topicsConfig,
-          focusAreas: focusAreasConfig,
           maxQuestions: maxQuestions
         });
 
-        // 2. Call Python Backend to Generate Question with full config
-        // NOTE: We are using a different library or direct axios call to Python Service
-        const response = await api.post(PYTHON_API_URL + '/generate-question', {
-          role: role || "Software Engineer",
-          type: type || "Behavioral",
-          category: initialCategory,
-          history: [],
-          difficulty: interviewDifficulty,
-          topics: topicsConfig.length > 0 ? topicsConfig : undefined,
-          focus_areas: focusAreasConfig.length > 0 ? focusAreasConfig : undefined,
-          question_index: 1,
-          total_questions: maxQuestions
-        }, { headers });
+        // Generate first question from Python Backend
+        console.log("⏳ Generating first question...");
+        const response = await fetch(PYTHON_API_URL + '/generate-question', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-auth-token': token
+          },
+          body: JSON.stringify({
+            role: role || "Software Engineer",
+            type: type || "Behavioral",
+            category: initialCategory,
+            history: [],
+            difficulty: interviewDifficulty,
+            question_index: 1,
+            total_questions: maxQuestions
+          })
+        });
 
-        console.log("✅ Question generation response:", response.data);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
 
-        if (response.data.success) {
-          setCurrentQuestionText(response.data.question);
+        const data = await response.json();
+        console.log("✅ Question generated:", data);
+
+        if (data.success && data.question) {
+          setCurrentQuestionText(data.question);
           setIsLoading(false);
-          // Start the flow
+          
+          // Start interview flow after 1 second
           setTimeout(() => {
-            askQuestion(response.data.question);
+            askQuestion(data.question);
           }, 1000);
         } else {
-          console.error("❌ Question generation failed:", response.data);
-          toast.error("Failed to generate question: " + (response.data.error || "Unknown error"));
-          setIsLoading(false);
+          throw new Error(data.error || "No question generated");
         }
       } catch (error: any) {
-        console.error("❌ Failed to start interview:", error);
-
-        if (error.response && error.response.status === 401) {
-          toast.error("Session expired. Please login again.");
-          navigate("/login");
-        } else if (error.code === "ERR_NETWORK") {
-          toast.error("❌ Cannot connect to AI Server (Port 8000). Is it running? Try: cd python_backend && python main.py");
+        console.error("❌ Interview Error:", error);
+        
+        if (error.message.includes("fetch") || error.message.includes("ERR_NETWORK")) {
+          toast.error(
+            "Cannot connect to AI Server (Port 8000).\n" +
+            "Please ensure Python backend is running:\n" +
+            "cd python_backend && python -m uvicorn main:app --reload --port 8000"
+          );
         } else {
-          const errorMsg = error.response?.data?.detail || error.message || "Failed to start interview";
-          console.error("Error details:", errorMsg);
-          toast.error(`Error: ${errorMsg}`);
+          toast.error(`Error starting interview: ${error.message}`);
         }
+        
         setIsLoading(false);
       }
     };
 
     startSession();
   }, [type, role, company, navigate]);
-
 
   // --- Effects ---
 
@@ -230,24 +236,132 @@ export default function InterviewSession() {
   useEffect(() => {
     const enableMedia = async () => {
       try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        setStream(mediaStream);
-        if (videoRef.current) {
-          videoRef.current.srcObject = mediaStream;
+        console.log("🎤 Requesting media access (video + audio)...");
+        
+        let mediaStream: MediaStream | null = null;
+        let videoFailed = false;
+        
+        // First try: Video + Audio together
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ 
+            video: { 
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            }, 
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+          console.log("✅ Video + Audio granted!");
+        } catch (videoAudioErr: any) {
+          console.warn("⚠️ Video+Audio failed:", videoAudioErr.name);
+          videoFailed = true;
+          
+          // Second try: Audio only (fallback if video denied)
+          try {
+            console.log("📝 Trying audio-only access...");
+            mediaStream = await navigator.mediaDevices.getUserMedia({ 
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true
+              }
+            });
+            console.log("✅ Audio-only granted!");
+          } catch (audioErr: any) {
+            console.error("❌ Audio-only also failed:", audioErr.name);
+            throw videoAudioErr; // Throw original error
+          }
         }
-        setIsMicOn(true);
-        setIsVideoOn(true);
+        
+        if (!mediaStream) {
+          throw new Error("Failed to get media stream");
+        }
+        
+        const videoTracks = mediaStream.getVideoTracks();
+        const audioTracks = mediaStream.getAudioTracks();
+        
+        console.log(`📹 Video tracks: ${videoTracks.length}`);
+        console.log(`🎤 Audio tracks: ${audioTracks.length}`);
+        
+        // Critical check: must have at least audio
+        if (audioTracks.length === 0) {
+          console.error("❌ No audio tracks in stream!");
+          throw new Error("Microphone not available in stream");
+        }
+        
+        // Enable all tracks
+        videoTracks.forEach(track => {
+          track.enabled = true;
+          console.log("✅ Video track enabled");
+        });
+        audioTracks.forEach(track => {
+          track.enabled = true;
+          console.log("✅ Audio track enabled");
+        });
+        
+        setStream(mediaStream);
+        
+        // Update video element if video available
+        if (videoRef.current && videoTracks.length > 0) {
+          videoRef.current.srcObject = mediaStream;
+          console.log("✅ Video element updated");
+        }
+        
+        setIsMicOn(audioTracks.length > 0);
+        setIsVideoOn(videoTracks.length > 0);
         setPermissionError("");
-      } catch (err) {
-        console.error("Error accessing media:", err);
-        setPermissionError(`Could not access camera/microphone: ${err.name} - ${err.message}`);
+        
+        console.log(`✅ State updated - mic: ${audioTracks.length > 0}, video: ${videoTracks.length > 0}`);
+        
+        if (videoFailed && videoTracks.length === 0) {
+          toast.success("Audio access granted. Proceeding without video.");
+        }
+      } catch (err: any) {
+        console.error("❌ Error accessing media:", err);
+        
+        let errorMessage = "";
+        
+        if (err.name === 'NotAllowedError') {
+          errorMessage = "🔒 Permission Denied\n\n1. Click the 🔒 lock icon in address bar\n2. Find 'Microphone' → Change to 'Allow'\n3. Refresh this page\n4. Click 'Allow' when prompted";
+        } else if (err.name === 'NotFoundError') {
+          errorMessage = "🎤 No Microphone Found\n\n1. Connect your microphone\n2. Wait 2 seconds\n3. Refresh the page";
+        } else if (err.name === 'NotReadableError') {
+          errorMessage = "⚠️ Microphone In Use\n\nClose these apps:\n• Zoom • Teams • Discord • OBS • Other audio apps\n\nThen refresh the page";
+        } else if (err.name === 'OverconstrainedError') {
+          errorMessage = "⚠️ Microphone Constraints Failed\n\nClick 'Allow' when prompted and ensure your microphone is enabled in system settings";
+        } else if (err.name === 'TypeError') {
+          errorMessage = "❌ Microphone Not Supported\n\nTry:\n• Different browser (Chrome/Firefox recommended)\n• Check system audio settings\n• Restart browser";
+        } else {
+          errorMessage = `❌ Microphone Error: ${err.name}\n\nTry:\n1. Refresh page (Ctrl+R)\n2. Check browser permissions\n3. Clear browser cache\n4. Try different browser`;
+        }
+        
+        setPermissionError(errorMessage);
         setIsMicOn(false);
         setIsVideoOn(false);
+        
+        toast.error(errorMessage);
+        
+        console.error("📋 Detailed error:", {
+          name: err.name,
+          message: err.message,
+          code: err.code
+        });
       }
     };
+    
     enableMedia();
+    
     return () => {
-      if (stream) stream.getTracks().forEach(track => track.stop());
+      if (stream) {
+        console.log("🛑 Stopping media tracks...");
+        stream.getTracks().forEach(track => {
+          track.stop();
+          console.log(`✅ Stopped ${track.kind} track`);
+        });
+      }
     };
   }, []);
 
@@ -288,58 +402,177 @@ export default function InterviewSession() {
   }
 
   const startListening = () => {
+    console.log(`🎤 startListening called. Stream: ${stream ? 'exists' : 'null'}, isMicOn: ${isMicOn}, permissionError: ${permissionError}`);
+    
     if (!stream) {
-      toast.error("Microphone access not available");
+      const errorMsg = permissionError || "Microphone access not available. Please check browser permissions and refresh the page.";
+      console.error("❌", errorMsg);
+      toast.error(errorMsg);
       return;
     }
 
+    // Verify stream has audio tracks
+    const audioTracks = stream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      console.error("❌ No audio tracks found in stream");
+      toast.error("Microphone not detected. Please connect a microphone and refresh.");
+      setPermissionError("No microphone detected");
+      setIsMicOn(false);
+      return;
+    }
+
+    // Check if audio track is enabled
+    if (!audioTracks[0].enabled) {
+      console.warn("⚠️ Audio track is disabled, enabling it...");
+      audioTracks[0].enabled = true;
+    }
+
+    console.log(`✅ Stream verified: ${audioTracks.length} audio track(s), enabled: ${audioTracks[0].enabled}`);
+
     // Reset transcript for new answer
     setTranscript("");
+    setLiveTranscript(""); // Reset live display
     audioChunksRef.current = [];
 
+    console.log("🎤 Starting recording...");
+
     try {
+      // Try multiple mime types for better compatibility
+      const mimeTypes = [
+        'audio/webm',
+        'audio/webm;codecs=opus',
+        'audio/mp4',
+        'audio/wav',
+        'audio/ogg'
+      ];
+
+      let selectedMimeType = 'audio/webm';
+      for (const mime of mimeTypes) {
+        if (MediaRecorder.isTypeSupported(mime)) {
+          selectedMimeType = mime;
+          console.log(`✅ Using mime type: ${mime}`);
+          break;
+        }
+      }
+
       const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: 'audio/webm'
+        mimeType: selectedMimeType
       });
+
+      let silenceDetected = false;
+      let lastDataTime = Date.now();
+      const SILENCE_TIMEOUT = 2000; // 2 seconds of silence to auto-stop
 
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data);
+          lastDataTime = Date.now();
+          console.log(`📦 Audio chunk received: ${event.data.size} bytes`);
         }
       };
 
       mediaRecorder.onstop = async () => {
-        // Combine audio chunks into a single blob
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        console.log("⏹️ Recording stopped, processing audio...");
+        setLiveTranscript("📝 Transcribing...");
         
-        // Send to Sarvam AI for transcription
+        // Combine audio chunks into a single blob
+        const audioBlob = new Blob(audioChunksRef.current, { 
+          type: selectedMimeType 
+        });
+        
+        console.log(`📊 Total audio blob size: ${audioBlob.size} bytes`);
+        console.log(`📊 Total chunks: ${audioChunksRef.current.length}`);
+
+        if (audioBlob.size === 0) {
+          console.warn("⚠️ Empty audio blob - no audio was recorded");
+          toast.error("No audio detected. Please speak clearly into the microphone.");
+          setPhase("listening");
+          setLiveTranscript("❌ No audio detected");
+          
+          // Auto-retry
+          setTimeout(() => {
+            setLiveTranscript("");
+            startListening();
+          }, 1500);
+          return;
+        }
+
+        // Check if audio is too short (less than 1 second)
+        if (audioBlob.size < 8000) {
+          console.warn("⚠️ Audio too short");
+          toast.error("Audio too short. Please speak more.");
+          setPhase("listening");
+          setLiveTranscript("❌ Audio too short");
+          
+          setTimeout(() => {
+            setLiveTranscript("");
+            startListening();
+          }, 1500);
+          return;
+        }
+        
+        // Use transcription service with fallbacks
         try {
-          const result = await sarvamAI.speechToText(audioBlob, {
-            language: 'en-IN'
+          setLiveTranscript("📝 Processing audio...");
+          
+          const result = await transcriptionService.transcribeAudio(audioBlob, {
+            language: 'en-IN',
+            maxRetries: 3
           });
 
-          if (result.success && result.text) {
+          if (result.success && result.text && result.text.trim().length > 0) {
+            console.log(`✅ Transcription successful (${result.method}): "${result.text}"`);
+            console.log(`📊 Confidence: ${(result.confidence * 100).toFixed(1)}%`);
+            
             setTranscript(result.text);
-            setPhase("processing");
-            // IMPORTANT: Pass transcript directly to avoid async timing issues with state updates
-            await handleSubmitAnswer(result.text);
+            setLiveTranscript(`✅ Transcribed: ${result.text}`);
+            
+            // Brief pause to show transcribed text, then process
+            setTimeout(async () => {
+              setPhase("processing");
+              await handleSubmitAnswer(result.text);
+            }, 1200);
           } else {
-            console.warn("Sarvam transcription failed:", result.message);
-            toast.error("Failed to transcribe audio. Please try again.");
+            console.error("❌ Transcription failed:", result.message);
+            toast.error(result.message || "Failed to transcribe audio. Please try again.");
             setPhase("listening");
+            setLiveTranscript("❌ " + (result.message || "Transcription failed"));
+            
+            // Allow retry
+            setTimeout(() => {
+              setLiveTranscript("");
+              startListening();
+            }, 2000);
           }
-        } catch (error) {
-          console.error("Sarvam transcription error:", error);
-          toast.error("Error transcribing audio");
+        } catch (error: any) {
+          console.error("❌ Transcription service error:", error);
+          toast.error("Error transcribing audio. Please try again.");
           setPhase("listening");
+          setLiveTranscript("❌ Transcription error: " + (error.message || "Unknown"));
+          
+          setTimeout(() => {
+            setLiveTranscript("");
+          }, 3000);
         }
       };
 
+      mediaRecorder.onerror = (event: any) => {
+        console.error("❌ MediaRecorder error:", event.error);
+        toast.error("Recording error: " + event.error);
+        setLiveTranscript("❌ Recording error");
+      };
+
       mediaRecorderRef.current = mediaRecorder;
-      mediaRecorder.start();
+      
+      // Request smaller time slices for better audio capture
+      mediaRecorder.start(100); // Request data every 100ms
+      setLiveTranscript("🎤 Listening... (Press Stop when done)");
+      setPhase("listening");
+      
     } catch (error) {
-      console.error("Error starting media recorder:", error);
+      console.error("❌ Error starting media recorder:", error);
       toast.error("Failed to start recording");
+      setLiveTranscript("");
     }
   };
 
@@ -361,44 +594,39 @@ export default function InterviewSession() {
   const handleSubmitAnswer = async (answering: string = "") => {
     try {
       const token = localStorage.getItem('token');
-      const headers = token ? { 'x-auth-token': token } : {};
-
-      // Use the passed transcript or fallback to state
       const finalTranscript = answering || transcript || "(No audio detected)";
-
-      // Determine correct type for THIS question and NEXT question
       const currentCategory = getCurrentCategory(currentQuestionIndex);
       const nextCategory = getNextCategory(currentQuestionIndex);
 
-      console.log("Submitting answer:", { finalTranscript, currentCategory });
+      console.log("📝 Evaluating answer...", { finalTranscript, currentCategory });
 
-      // 1. Evaluate Answer (Python Backend)
-      const evalResponse = await api.post(PYTHON_API_URL + '/evaluate-answer', {
-        question: currentQuestionText,
-        answer: finalTranscript,
-        role: role || "Software Engineer"
-      }, { headers });
+      // 1. Evaluate Answer via Python Backend
+      const evalResponse = await fetch(PYTHON_API_URL + '/evaluate-answer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-auth-token': token || ''
+        },
+        body: JSON.stringify({
+          question: currentQuestionText,
+          answer: finalTranscript,
+          role: role || "Software Engineer"
+        })
+      });
 
-      if (!evalResponse.data) {
-        throw new Error('No response data from evaluation');
+      if (!evalResponse.ok) {
+        throw new Error(`Evaluation failed: HTTP ${evalResponse.status}`);
       }
 
-      if (!evalResponse.data.success) {
-        console.error("Evaluation failed:", evalResponse.data);
-        toast.error("Failed to evaluate answer. Please try again.");
-        setPhase("listening");
-        return;
+      const evalData = await evalResponse.json();
+      console.log("✅ Evaluation result:", evalData);
+
+      if (!evalData.success || !evalData.data) {
+        throw new Error(evalData.error || "Invalid evaluation response");
       }
 
-      const evalData = evalResponse.data.data;
-      if (!evalData) {
-        throw new Error('No evaluation data in response');
-      }
-
-      // Safely extract scores with defaults
-      const scores = evalData.scores || { technical: 0, communication: 0, confidence: 0 };
-      const feedback = evalData.feedback || "Good attempt. Let's move to the next question.";
-      const ideal_answer = evalData.ideal_answer || "";
+      const scores = evalData.data.scores || { technical: 0, communication: 0, confidence: 0 };
+      const feedback = evalData.data.feedback || "Good attempt. Let's move to the next question.";
 
       // Validate scores
       const validScores = {
@@ -442,31 +670,46 @@ export default function InterviewSession() {
         } else {
           // Fetch Next Question
           try {
+            console.log("⏳ Generating next question...");
             const nextQIndex = currentQuestionIndex + 1;
-            const nextQResponse = await api.post(PYTHON_API_URL + '/generate-question', {
-              role: role || "Software Engineer",
-              type: type || "Behavioral",
-              category: nextCategory,
-              history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`),
-              difficulty: interviewDifficulty,
-              topics: topicsConfig.length > 0 ? topicsConfig : undefined,
-              focus_areas: focusAreasConfig.length > 0 ? focusAreasConfig : undefined,
-              question_index: nextQIndex + 1,  // Question numbers are 1-indexed for display
-              total_questions: maxQuestions
-            }, { headers });
+            
+            const nextQResponse = await fetch(PYTHON_API_URL + '/generate-question', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-auth-token': token || ''
+              },
+              body: JSON.stringify({
+                role: role || "Software Engineer",
+                type: type || "Behavioral",
+                category: nextCategory,
+                history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`),
+                difficulty: interviewDifficulty,
+                question_index: nextQIndex + 1,
+                total_questions: maxQuestions
+              })
+            });
 
-            if (nextQResponse.data && nextQResponse.data.success && nextQResponse.data.question) {
-              const nextQuestion = nextQResponse.data.question;
+            if (!nextQResponse.ok) {
+              throw new Error(`HTTP ${nextQResponse.status}: ${nextQResponse.statusText}`);
+            }
+
+            const nextQData = await nextQResponse.json();
+            console.log("✅ Next question generated:", nextQData);
+
+            if (nextQData.success && nextQData.question) {
+              const nextQuestion = nextQData.question;
               setCurrentQuestionIndex(prev => prev + 1);
               setCurrentQuestionText(nextQuestion);
               askQuestion(nextQuestion);
             } else {
-              throw new Error("Invalid question response format");
+              throw new Error(nextQData.error || "No question generated");
             }
           } catch (err) {
-            console.error("Error generating next question:", err);
-            toast.error("Failed to generate next question. Please try refreshing or restarting.");
-            // Option to retry or move to results
+            console.error("❌ Error generating next question:", err);
+            toast.error(`Error generating next question: ${err instanceof Error ? err.message : "Unknown error"}`);
+            
+            // Finish interview after error
             setTimeout(() => {
               handleFinishInterview([...interviewHistory, newHistoryItem]);
             }, 2000);
@@ -475,8 +718,8 @@ export default function InterviewSession() {
       });
 
     } catch (error) {
-      console.error("Error processing answer:", error);
-      toast.error(`Error processing answer: ${error instanceof Error ? error.message : "Unknown error"}`);
+      console.error("❌ Error processing answer:", error);
+      toast.error(`Error: ${error instanceof Error ? error.message : "Unknown error"}`);
       setPhase("listening");
     }
   };
@@ -640,6 +883,25 @@ export default function InterviewSession() {
           </div>
         </div>
       </header>
+
+      {/* Microphone Permission Error Banner */}
+      {permissionError && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-red-950/40 border-l-4 border-red-500 px-4 py-3 text-red-200"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-red-400" />
+            <div className="flex-grow">
+              <p className="font-semibold text-sm mb-1">Microphone Error</p>
+              <pre className="text-xs whitespace-pre-wrap font-mono text-red-100 bg-red-950/30 p-2 rounded border border-red-500/20">
+                {permissionError}
+              </pre>
+            </div>
+          </div>
+        </motion.div>
+      )}
 
       {/* Main Content */}
       <main className="flex-grow p-4 overflow-hidden flex flex-col items-center justify-center">
@@ -855,6 +1117,29 @@ export default function InterviewSession() {
             </div>
 
           </div>
+
+          {/* Live Transcription Display */}
+          {liveTranscript && (phase === 'listening' || phase === 'processing') && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              className="px-4 py-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-sm text-blue-200 text-center"
+            >
+              {liveTranscript}
+            </motion.div>
+          )}
+
+          {/* Transcription Result */}
+          {transcript && phase === 'processing' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="px-4 py-2 rounded text-xs text-muted-foreground text-center"
+            >
+              📝 Transcribed: "{transcript}"
+            </motion.div>
+          )}
 
           {/* Control Bar */}
           <div className="flex items-center justify-center gap-4 py-2 flex-shrink-0">

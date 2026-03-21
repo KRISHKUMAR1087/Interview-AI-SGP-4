@@ -12,7 +12,6 @@ import {
   Sparkles
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import InterviewConfigDialog from "@/components/InterviewConfigDialog";
 
 const interviewTypes = [
   {
@@ -57,25 +56,32 @@ const companies = [
   "Other",
 ];
 
+const categories = [
+  "Python",
+  "JavaScript",
+  "React",
+  "Node.js",
+  "System Design",
+  "Database Design",
+  "API Design",
+  "Machine Learning",
+  "Data Structures",
+  "Problem Solving"
+];
+
 export default function InterviewSetup() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
-  const [showConfigDialog, setShowConfigDialog] = useState(false);
-  // Change selectedType to array of strings
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedType, setSelectedType] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
-
-  const toggleType = (id: string) => {
-    // Single select mode
-    setSelectedTypes([id]);
-  };
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
   const canProceed = () => {
-    if (step === 1) return selectedTypes.length === 1;
+    if (step === 1) return selectedType !== null;
     if (step === 2) return selectedRole !== null;
     if (step === 3) return selectedCompany !== null;
-    if (step === 4) return true;
+    if (step === 4) return selectedCategory !== null;
     return false;
   };
 
@@ -83,25 +89,20 @@ export default function InterviewSetup() {
     if (step < 4) {
       setStep(step + 1);
     } else {
-      // Show configuration dialog instead of navigating directly
-      setShowConfigDialog(true);
+      // Start AI Interview with simplified config
+      navigate("/interview/session", {
+        state: {
+          type: selectedType,
+          role: selectedRole,
+          company: selectedCompany,
+          categories: [selectedCategory],
+          difficulty: "Medium",
+          questionCount: 15,
+          focusAreas: [],
+          topics: [selectedCategory]
+        }
+      });
     }
-  };
-
-  const handleConfigStart = (config: any) => {
-    // Navigate to interview session with complete config
-    navigate("/interview/session", {
-      state: {
-        categories: config.topics,
-        type: selectedTypes[0],
-        role: selectedRole,
-        company: selectedCompany,
-        difficulty: config.difficulty,
-        questionCount: config.questionCount,
-        focusAreas: config.focusAreas,
-        topics: config.topics
-      }
-    });
   };
 
   return (
@@ -143,23 +144,23 @@ export default function InterviewSetup() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                Select an Interview Topic
+                Select an Interview Type
               </h1>
               <p className="text-muted-foreground mb-8">
-                Choose 1 topic to cover in your interview session (15 questions).
+                Choose the type of interview you want to practice
               </p>
 
               <div className="space-y-4">
                 {interviewTypes.map((type) => (
                   <button
                     key={type.id}
-                    onClick={() => toggleType(type.id)}
-                    className={`w-full p-6 rounded-xl border-2 transition-all duration-200 text-left flex items-start gap-4 ${selectedTypes.includes(type.id)
+                    onClick={() => setSelectedType(type.id)}
+                    className={`w-full p-6 rounded-xl border-2 transition-all duration-200 text-left flex items-start gap-4 ${selectedType === type.id
                       ? "border-primary bg-primary/10"
                       : "border-white/10 hover:border-white/20 bg-card"
                       }`}
                   >
-                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${selectedTypes.includes(type.id)
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${selectedType === type.id
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted"
                       }`}>
@@ -169,14 +170,11 @@ export default function InterviewSetup() {
                       <h3 className="font-semibold text-lg mb-1">{type.title}</h3>
                       <p className="text-sm text-muted-foreground">{type.description}</p>
                     </div>
-                    {selectedTypes.includes(type.id) && (
+                    {selectedType === type.id && (
                       <CheckCircle2 className="w-6 h-6 text-primary flex-shrink-0" />
                     )}
                   </button>
                 ))}
-              </div>
-              <div className="mt-4 text-right text-sm text-muted-foreground">
-                Selected: {selectedTypes.length} / 1
               </div>
             </motion.div>
           )}
@@ -189,7 +187,7 @@ export default function InterviewSetup() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                What's your target role?
+                Select Your Target Role
               </h1>
               <p className="text-muted-foreground mb-8">
                 We'll tailor questions to your desired position
@@ -220,7 +218,7 @@ export default function InterviewSetup() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                Target company style?
+                Select Target Company
               </h1>
               <p className="text-muted-foreground mb-8">
                 Different companies have different interview styles
@@ -243,7 +241,7 @@ export default function InterviewSetup() {
             </motion.div>
           )}
 
-          {/* Step 4: Interview Mode */}
+          {/* Step 4: Category */}
           {step === 4 && (
             <motion.div
               initial={{ opacity: 0, x: 20 }}
@@ -251,35 +249,25 @@ export default function InterviewSetup() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">
-                Ready to Start?
+                Select Topic Category
               </h1>
               <p className="text-muted-foreground mb-8">
-                You're all set for your AI-powered interview experience
+                Choose the specific topic for your interview questions
               </p>
 
-              <div className="p-6 rounded-xl border-2 border-primary bg-primary/10">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center flex-shrink-0">
-                    <Sparkles className="w-6 h-6 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-lg mb-2">AI Interview Pro</h3>
-                    <ul className="space-y-2 text-sm text-muted-foreground">
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-primary" />
-                        Classic structured interview format
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-primary" />
-                        Real-time voice interaction with professional HR persona
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-primary" />
-                        Adaptive questions with comprehensive scoring
-                      </li>
-                    </ul>
-                  </div>
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                {categories.map((category) => (
+                  <button
+                    key={category}
+                    onClick={() => setSelectedCategory(category)}
+                    className={`p-4 rounded-xl border-2 transition-all duration-200 text-left ${selectedCategory === category
+                      ? "border-primary bg-primary/10"
+                      : "border-white/10 hover:border-white/20 bg-card"
+                      }`}
+                  >
+                    <span className="font-medium">{category}</span>
+                  </button>
+                ))}
               </div>
             </motion.div>
           )}
@@ -299,21 +287,12 @@ export default function InterviewSetup() {
               onClick={handleNext}
               disabled={!canProceed()}
             >
-              {step === 4 ? "Start Interview" : "Continue"}
+              {step === 4 ? "Start Interview" : "Next"}
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </div>
         </div>
       </main>
-
-      {/* Interview Configuration Dialog */}
-      <InterviewConfigDialog
-        open={showConfigDialog}
-        onConfigStart={handleConfigStart}
-        role={selectedRole || ""}
-        type={selectedTypes[0] === "behavioral" ? "Behavioral" : selectedTypes[0] === "technical" ? "Technical" : "Case Study"}
-        company={selectedCompany || ""}
-      />
     </div>
   );
 }
