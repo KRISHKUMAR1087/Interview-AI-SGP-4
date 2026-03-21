@@ -17,8 +17,8 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import api from "@/services/api";
+import { sarvamAI } from "@/services/sarvamAI";
 import { useExamSecurity } from "@/hooks/useExamSecurity";
-import { ExamSecurityBanner } from "@/components/ExamSecurityBanner";
 
 // --- Types & Interfaces ---
 
@@ -41,15 +41,20 @@ type InterviewPhase = "intro" | "asking" | "listening" | "processing" | "feedbac
 export default function InterviewSession() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { type, role, company, categories } = location.state || {};
+  const { type, role, company, categories, difficulty, questionCount, focusAreas = [], topics = [] } = location.state || {};
   // If categories array exists, use it. Otherwise default to single 'type' inside array.
   const activeCategories = (categories && categories.length > 0) ? categories : (type ? [type] : []);
+  const maxQuestions = questionCount || 15; // Use custom question count or default to 15
+  const interviewDifficulty = difficulty || "Medium";
+  const focusAreasConfig = focusAreas && focusAreas.length > 0 ? focusAreas : [];
+  const topicsConfig = topics && topics.length > 0 ? topics : [];
 
   // --- State ---
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [currentQuestionText, setCurrentQuestionText] = useState("Initializing interview...");
+  const [currentQuestionText, setCurrentQuestionText] = useState("");
   const [phase, setPhase] = useState<InterviewPhase>("intro");
   const [transcript, setTranscript] = useState("");
+  const [liveTranscript, setLiveTranscript] = useState(""); // Real-time transcription display
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [violationCount, setViolationCount] = useState(0);
@@ -57,14 +62,13 @@ export default function InterviewSession() {
   // Helper to determine current category based on index
   const getCurrentCategory = (index: number) => {
     if (activeCategories.length === 0) return "General";
-    // If we have 3 categories and 15 questions, each gets 5.
-    // If we have fewer, we cycle or just stay on one.
-    // Logic: 0-4 -> Cat 0, 5-9 -> Cat 1, 10-14 -> Cat 2
+    // If we have 3 categories and N questions, distribute evenly.
+    // Logic: 0 to maxQuestions/categories.length-1 -> Cat 0, etc.
 
-    // Safety check if we have more questions than implied by categories (e.g. single cat)
     if (activeCategories.length === 1) return activeCategories[0];
 
-    const catIndex = Math.floor(index / 5);
+    const questionsPerCategory = Math.ceil(maxQuestions / activeCategories.length);
+    const catIndex = Math.floor(index / questionsPerCategory);
     return activeCategories[catIndex] || activeCategories[activeCategories.length - 1]; // fallback to last
   };
 
@@ -124,6 +128,8 @@ export default function InterviewSession() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const recognitionRef = useRef<any>(null);
   const speechRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const hasStartedRef = useRef(false);
 
   // --- Effects ---
@@ -151,14 +157,31 @@ export default function InterviewSession() {
         // 1. Determine initial category
         const initialCategory = getCurrentCategory(0);
 
-        // 2. Call Python Backend to Generate Question
+        console.log("🚀 Starting interview with config:", {
+          role: role || "Software Engineer",
+          type: type || "Behavioral",
+          category: initialCategory,
+          difficulty: interviewDifficulty,
+          topics: topicsConfig,
+          focusAreas: focusAreasConfig,
+          maxQuestions: maxQuestions
+        });
+
+        // 2. Call Python Backend to Generate Question with full config
         // NOTE: We are using a different library or direct axios call to Python Service
         const response = await api.post(PYTHON_API_URL + '/generate-question', {
           role: role || "Software Engineer",
           type: type || "Behavioral",
           category: initialCategory,
-          history: []
+          history: [],
+          difficulty: interviewDifficulty,
+          topics: topicsConfig.length > 0 ? topicsConfig : undefined,
+          focus_areas: focusAreasConfig.length > 0 ? focusAreasConfig : undefined,
+          question_index: 1,
+          total_questions: maxQuestions
         }, { headers });
+
+        console.log("✅ Question generation response:", response.data);
 
         if (response.data.success) {
           setCurrentQuestionText(response.data.question);
@@ -167,20 +190,24 @@ export default function InterviewSession() {
           setTimeout(() => {
             askQuestion(response.data.question);
           }, 1000);
+        } else {
+          console.error("❌ Question generation failed:", response.data);
+          toast.error("Failed to generate question: " + (response.data.error || "Unknown error"));
+          setIsLoading(false);
         }
       } catch (error: any) {
-        console.error("Failed to start interview:", error);
+        console.error("❌ Failed to start interview:", error);
 
         if (error.response && error.response.status === 401) {
           toast.error("Session expired. Please login again.");
           navigate("/login");
         } else if (error.code === "ERR_NETWORK") {
-          toast.error("Cannot connect to AI Server (Port 8000). Is it running?");
+          toast.error("❌ Cannot connect to AI Server (Port 8000). Is it running? Try: cd python_backend && python main.py");
         } else {
-          toast.error(`Error: ${error.response?.data?.detail || "Failed to start interview"}`);
+          const errorMsg = error.response?.data?.detail || error.message || "Failed to start interview";
+          console.error("Error details:", errorMsg);
+          toast.error(`Error: ${errorMsg}`);
         }
-        // Don't navigate away immediately on connection error so user can read toast, 
-        // but maybe stop loading state?
         setIsLoading(false);
       }
     };
@@ -261,55 +288,65 @@ export default function InterviewSession() {
   }
 
   const startListening = () => {
-    if (!('webkitSpeechRecognition' in window)) {
-      toast.error("Speech recognition not supported in this browser.");
+    if (!stream) {
+      toast.error("Microphone access not available");
       return;
     }
 
     // Reset transcript for new answer
     setTranscript("");
+    audioChunksRef.current = [];
 
-    const SpeechRecognition = window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    try {
+      const mediaRecorder = new MediaRecorder(stream, {
+        mimeType: 'audio/webm'
+      });
 
-    recognition.onstart = () => {
-      // setIsMicOn(true); 
-    };
-
-    recognition.onresult = (event: any) => {
-      let finalTranscript = '';
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript + ' ';
-        } else {
-          // You could handle interim results separately if needed
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
         }
-      }
-      if (finalTranscript) {
-        setTranscript(prev => prev + finalTranscript);
-      }
-    };
+      };
 
-    recognition.onerror = (event: any) => {
-      console.error("Speech recognition error", event.error);
-    };
+      mediaRecorder.onstop = async () => {
+        // Combine audio chunks into a single blob
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        
+        // Send to Sarvam AI for transcription
+        try {
+          const result = await sarvamAI.speechToText(audioBlob, {
+            language: 'en-IN'
+          });
 
-    recognitionRef.current = recognition;
-    recognition.start();
+          if (result.success && result.text) {
+            setTranscript(result.text);
+            setPhase("processing");
+            // IMPORTANT: Pass transcript directly to avoid async timing issues with state updates
+            await handleSubmitAnswer(result.text);
+          } else {
+            console.warn("Sarvam transcription failed:", result.message);
+            toast.error("Failed to transcribe audio. Please try again.");
+            setPhase("listening");
+          }
+        } catch (error) {
+          console.error("Sarvam transcription error:", error);
+          toast.error("Error transcribing audio");
+          setPhase("listening");
+        }
+      };
+
+      mediaRecorderRef.current = mediaRecorder;
+      mediaRecorder.start();
+    } catch (error) {
+      console.error("Error starting media recorder:", error);
+      toast.error("Failed to start recording");
+    }
   };
 
   const stopListening = () => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
     }
-    setPhase("processing");
-    // Small delay to ensure final transcript is captured? 
-    // Usually onresult fires before we get here or shortly after stops. 
-    // We'll call submit immediately for now.
-    handleSubmitAnswer();
   };
 
   const askQuestion = (text: string) => {
@@ -321,88 +358,126 @@ export default function InterviewSession() {
     });
   };
 
-  const handleSubmitAnswer = async () => {
+  const handleSubmitAnswer = async (answering: string = "") => {
     try {
       const token = localStorage.getItem('token');
       const headers = token ? { 'x-auth-token': token } : {};
+
+      // Use the passed transcript or fallback to state
+      const finalTranscript = answering || transcript || "(No audio detected)";
 
       // Determine correct type for THIS question and NEXT question
       const currentCategory = getCurrentCategory(currentQuestionIndex);
       const nextCategory = getNextCategory(currentQuestionIndex);
 
+      console.log("Submitting answer:", { finalTranscript, currentCategory });
+
       // 1. Evaluate Answer (Python Backend)
       const evalResponse = await api.post(PYTHON_API_URL + '/evaluate-answer', {
         question: currentQuestionText,
-        answer: transcript || "(No audio detected)",
+        answer: finalTranscript,
         role: role || "Software Engineer"
       }, { headers });
 
-      if (evalResponse.data.success) {
-        const { feedback, scores, ideal_answer } = evalResponse.data.data;
-
-        // Update history and scores
-        const newHistoryItem = {
-          question: currentQuestionText,
-          answer: transcript || "(No answer provided)",
-          feedback: feedback,
-          scores: scores,
-          category: currentCategory
-        };
-
-        setInterviewHistory(prev => [...prev, newHistoryItem]);
-        setScores(prev => ({
-          technical: prev.technical + (scores.technical || 0),
-          communication: prev.communication + (scores.communication || 0),
-          confidence: prev.confidence + (scores.confidence || 0),
-          count: prev.count + 1
-        }));
-
-        setLastScores({
-          technical: scores.technical || 0,
-          communication: scores.communication || 0,
-          confidence: scores.confidence || 0,
-          problemSolving: 0 // Python backend currently doesn't return this, can update AI service later or derive it
-        });
-
-        setPhase("feedback");
-
-        // 2. Generate Next Question (Python Backend)
-        // We do this while speaking feedback to save time, or after.
-        // Let's do it after for simplicity in logic, or parallel if we want speed.
-
-        speak(feedback, async () => {
-          // Check if we reached question limit (15)
-          if (currentQuestionIndex + 1 >= 15) {
-            setPhase("completed");
-            handleFinishInterview([...interviewHistory, newHistoryItem]);
-          } else {
-            // Fetch Next Question
-            try {
-              const nextQResponse = await api.post(PYTHON_API_URL + '/generate-question', {
-                role: role || "Software Engineer",
-                type: type || "Behavioral",
-                category: nextCategory,
-                history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`) // Send simplified history context
-              }, { headers });
-
-              if (nextQResponse.data.success) {
-                const nextQuestion = nextQResponse.data.question;
-                setCurrentQuestionIndex(prev => prev + 1);
-                setCurrentQuestionText(nextQuestion);
-                askQuestion(nextQuestion);
-              }
-            } catch (err) {
-              console.error("Error generating next question:", err);
-              toast.error("Failed to generate next question.");
-            }
-          }
-        });
-
+      if (!evalResponse.data) {
+        throw new Error('No response data from evaluation');
       }
+
+      if (!evalResponse.data.success) {
+        console.error("Evaluation failed:", evalResponse.data);
+        toast.error("Failed to evaluate answer. Please try again.");
+        setPhase("listening");
+        return;
+      }
+
+      const evalData = evalResponse.data.data;
+      if (!evalData) {
+        throw new Error('No evaluation data in response');
+      }
+
+      // Safely extract scores with defaults
+      const scores = evalData.scores || { technical: 0, communication: 0, confidence: 0 };
+      const feedback = evalData.feedback || "Good attempt. Let's move to the next question.";
+      const ideal_answer = evalData.ideal_answer || "";
+
+      // Validate scores
+      const validScores = {
+        technical: Math.min(100, Math.max(0, scores.technical || 0)),
+        communication: Math.min(100, Math.max(0, scores.communication || 0)),
+        confidence: Math.min(100, Math.max(0, scores.confidence || 0))
+      };
+
+      // Update history and scores
+      const newHistoryItem = {
+        question: currentQuestionText,
+        answer: finalTranscript,
+        feedback: feedback,
+        scores: validScores,
+        category: currentCategory
+      };
+
+      setInterviewHistory(prev => [...prev, newHistoryItem]);
+      setScores(prev => ({
+        technical: prev.technical + validScores.technical,
+        communication: prev.communication + validScores.communication,
+        confidence: prev.confidence + validScores.confidence,
+        count: prev.count + 1
+      }));
+
+      setLastScores({
+        technical: validScores.technical,
+        communication: validScores.communication,
+        confidence: validScores.confidence,
+        problemSolving: 0
+      });
+
+      setPhase("feedback");
+
+      // 2. Generate Next Question (Python Backend)
+      speak(feedback, async () => {
+        // Check if we reached question limit
+        if (currentQuestionIndex + 1 >= maxQuestions) {
+          setPhase("completed");
+          handleFinishInterview([...interviewHistory, newHistoryItem]);
+        } else {
+          // Fetch Next Question
+          try {
+            const nextQIndex = currentQuestionIndex + 1;
+            const nextQResponse = await api.post(PYTHON_API_URL + '/generate-question', {
+              role: role || "Software Engineer",
+              type: type || "Behavioral",
+              category: nextCategory,
+              history: [...interviewHistory, newHistoryItem].map(h => `Q: ${h.question} A: ${h.answer}`),
+              difficulty: interviewDifficulty,
+              topics: topicsConfig.length > 0 ? topicsConfig : undefined,
+              focus_areas: focusAreasConfig.length > 0 ? focusAreasConfig : undefined,
+              question_index: nextQIndex + 1,  // Question numbers are 1-indexed for display
+              total_questions: maxQuestions
+            }, { headers });
+
+            if (nextQResponse.data && nextQResponse.data.success && nextQResponse.data.question) {
+              const nextQuestion = nextQResponse.data.question;
+              setCurrentQuestionIndex(prev => prev + 1);
+              setCurrentQuestionText(nextQuestion);
+              askQuestion(nextQuestion);
+            } else {
+              throw new Error("Invalid question response format");
+            }
+          } catch (err) {
+            console.error("Error generating next question:", err);
+            toast.error("Failed to generate next question. Please try refreshing or restarting.");
+            // Option to retry or move to results
+            setTimeout(() => {
+              handleFinishInterview([...interviewHistory, newHistoryItem]);
+            }, 2000);
+          }
+        }
+      });
+
     } catch (error) {
       console.error("Error processing answer:", error);
-      toast.error("Error processing answer. Please try again.");
-      setPhase("listening"); // Allow retry
+      toast.error(`Error processing answer: ${error instanceof Error ? error.message : "Unknown error"}`);
+      setPhase("listening");
     }
   };
 
@@ -554,6 +629,12 @@ export default function InterviewSession() {
                 <div className="badge badge-outline text-xs px-2 py-1 rounded-full border border-white/20">
                   {type} - {role}
                 </div>
+                {/* Violation Count Badge */}
+                {violationCount > 0 && (
+                  <div className="badge badge-outline text-xs px-2 py-1 rounded-full border-red-500/50 border text-red-400 bg-red-500/10 animate-pulse">
+                    ⚠ Violations: {violationCount}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -562,16 +643,22 @@ export default function InterviewSession() {
 
       {/* Main Content */}
       <main className="flex-grow p-4 overflow-hidden flex flex-col items-center justify-center">
-        <div className="flex flex-col w-full max-w-6xl h-full gap-4">
+        <div className="flex flex-col w-full h-full gap-4">
 
-          {/* Security Banner */}
-          <ExamSecurityBanner
-            title="AI Interview - Security Active"
-            showCamera={true}
-            cameraActive={isVideoOn}
-            showViolationCount={true}
-            violationCount={violationCount}
-          />
+          {/* Violation Warning Banner */}
+          <AnimatePresence>
+            {violationCount > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="bg-red-500/20 border border-red-500/50 rounded-lg p-3 flex items-center gap-2 text-red-300"
+              >
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span className="text-sm font-semibold">Security Warning: {violationCount} violation{violationCount !== 1 ? 's' : ''} detected</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Video Grid */}
           <div className="grid lg:grid-cols-2 gap-4 flex-grow min-h-0">
@@ -604,32 +691,123 @@ export default function InterviewSession() {
                 <p className="text-sm md:text-base font-medium text-white">{getPhaseLabel()}</p>
               </div>
 
-              {/* Score Overlay during Feedback */}
-              <AnimatePresence>
-                {phase === 'feedback' && lastScores && (
+              {/* Current Question Section */}
+              <div className="mt-4 pt-4 border-t border-white/10 flex-grow overflow-y-auto space-y-4">
+                {/* Category Info */}
+                <div className="flex items-center gap-2 px-3 py-2 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+                  <MessageSquare className="w-4 h-4 text-blue-400" />
+                  <span className="text-xs font-semibold text-blue-300 uppercase tracking-wider">
+                    Category: {getCurrentCategory(currentQuestionIndex)}
+                  </span>
+                </div>
+
+                {/* Main Question */}
+                {currentQuestionText && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-1 h-6 bg-gradient-to-b from-primary to-transparent rounded-r" />
+                      <h2 className="text-lg font-bold text-white">
+                        Question {currentQuestionIndex + 1} of {maxQuestions}
+                      </h2>
+                    </div>
+                    <div className="bg-primary/10 border-l-4 border-primary rounded-lg p-4 ml-2">
+                      <p className="text-base font-medium text-white leading-relaxed">
+                        {currentQuestionText}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Transcription Section */}
+                {phase === 'listening' && transcript && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-3 space-y-1"
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                      <span className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+                        Live Transcription
+                      </span>
+                    </div>
+                    <p className="text-sm text-cyan-100 leading-relaxed italic">
+                      {transcript}
+                    </p>
+                  </motion.div>
+                )}
+
+                {/* Answer Analysis Section */}
+                {phase === 'feedback' && lastScores && interviewHistory.length > 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    className="absolute bottom-4 left-4 right-4 bg-black/60 backdrop-blur-md rounded-xl p-3 border border-white/10"
+                    className="space-y-3"
                   >
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Confidence</span>
-                        <span className={`font-bold ${lastScores.confidence > 75 ? 'text-green-400' : 'text-orange-400'}`}>
-                          {lastScores.confidence}
-                        </span>
+                    {/* Your Answer */}
+                    <div className="bg-white/5 border border-white/10 rounded-lg p-3 space-y-1">
+                      <h4 className="text-xs font-semibold text-white/70 uppercase tracking-wider">
+                        Your Answer
+                      </h4>
+                      <p className="text-sm text-white leading-relaxed">
+                        {interviewHistory[interviewHistory.length - 1]?.answer}
+                      </p>
+                    </div>
+
+                    {/* Score Breakdown */}
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="bg-gradient-to-br from-blue-500/20 to-blue-600/20 border border-blue-500/30 rounded-lg p-3 text-center">
+                        <p className="text-xs text-blue-300 font-semibold uppercase mb-1">Technical</p>
+                        <p className="text-2xl font-bold text-blue-400">{lastScores.technical}</p>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Comm.</span>
-                        <span className={`font-bold ${lastScores.communication > 75 ? 'text-blue-400' : 'text-yellow-400'}`}>
-                          {lastScores.communication}
-                        </span>
+                      <div className="bg-gradient-to-br from-green-500/20 to-green-600/20 border border-green-500/30 rounded-lg p-3 text-center">
+                        <p className="text-xs text-green-300 font-semibold uppercase mb-1">Communication</p>
+                        <p className="text-2xl font-bold text-green-400">{lastScores.communication}</p>
                       </div>
+                      <div className="bg-gradient-to-br from-orange-500/20 to-orange-600/20 border border-orange-500/30 rounded-lg p-3 text-center">
+                        <p className="text-xs text-orange-300 font-semibold uppercase mb-1">Confidence</p>
+                        <p className="text-2xl font-bold text-orange-400">{lastScores.confidence}</p>
+                      </div>
+                    </div>
+
+                    {/* Feedback */}
+                    <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 space-y-1">
+                      <h4 className="text-xs font-semibold text-green-300 uppercase tracking-wider">
+                        AI Feedback
+                      </h4>
+                      <p className="text-sm text-white leading-relaxed">
+                        {interviewHistory[interviewHistory.length - 1]?.feedback}
+                      </p>
                     </div>
                   </motion.div>
                 )}
-              </AnimatePresence>
+
+                {/* Empty State - Waiting for Question */}
+                {!currentQuestionText && isLoading && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="flex flex-col items-center justify-center py-8 text-center"
+                  >
+                    <motion.div
+                      animate={{ rotate: 360 }}
+                      transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+                      className="mb-4"
+                    >
+                      <Sparkles className="w-8 h-8 text-primary" />
+                    </motion.div>
+                    <p className="text-sm font-medium text-white mb-1">
+                      Generating your first question...
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Based on {getCurrentCategory(0)} • {role}
+                    </p>
+                  </motion.div>
+                )}
+              </div>
+
+              {/* Score Overlay during Feedback */}
+              {/* Score Overlay removed - now shown in feedback section above */}
             </div>
 
             {/* User Camera Pane */}
@@ -655,8 +833,18 @@ export default function InterviewSession() {
                 </div>
               )}
 
+              {/* Draft Transcript Overlay */}
+              {transcript && (
+                <div className="absolute top-0 left-0 right-0 bottom-[60px] p-4 bg-gradient-to-b from-black/60 to-transparent overflow-y-auto flex flex-col justify-start">
+                  <div className="bg-black/70 backdrop-blur-md rounded-lg p-3 border border-white/10 mt-2">
+                    <p className="text-xs text-gray-400 mb-2 font-semibold">Your Response:</p>
+                    <p className="text-sm text-white leading-relaxed">{transcript}</p>
+                  </div>
+                </div>
+              )}
+
               {/* Overlay Controls */}
-              <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent flex items-center justify-between">
+              <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent flex items-center justify-between z-10">
                 <div className="flex items-center gap-2">
                   <div className={`w-2 h-2 rounded-full ${isMicOn ? 'bg-green-500' : 'bg-red-500'}`} />
                   <span className="text-[10px] font-medium text-white/80 uppercase tracking-wider">
@@ -666,30 +854,6 @@ export default function InterviewSession() {
               </div>
             </div>
 
-          </div>
-
-          {/* Current Question Section */}
-          <div className="glass-card p-4 border border-white/10 rounded-2xl bg-[#0a0a0a] flex-shrink-0 max-h-[150px] overflow-y-auto">
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center flex-shrink-0 mt-1">
-                <MessageSquare className="w-4 h-4 text-blue-400" />
-              </div>
-              <div className="space-y-1 flex-grow">
-                <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  Question {currentQuestionIndex + 1} of 15
-                </h3>
-                <p className="text-lg font-display font-medium text-white leading-tight">
-                  {currentQuestionText}
-                </p>
-
-                {transcript && (
-                  <div className="mt-2 p-2 bg-white/5 rounded-lg border border-white/5">
-                    <p className="text-xs text-gray-400 mb-0.5">Draft:</p>
-                    <p className="text-sm text-gray-200 line-clamp-2">{transcript}</p>
-                  </div>
-                )}
-              </div>
-            </div>
           </div>
 
           {/* Control Bar */}

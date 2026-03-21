@@ -9,44 +9,91 @@ load_dotenv()
 # Ensure GEMINI_API_KEY is set in your .env file
 api_key = os.getenv("GEMINI_API_KEY")
 if not api_key:
-    # Fallback or error logging could go here
-    print("Warning: GEMINI_API_KEY not found in environment variables.")
+    raise ValueError("⚠️ GEMINI_API_KEY not found in environment variables. Add it to python_backend/.env")
 
-client = genai.Client(api_key="AIzaSyAJ03oMsRVscyJPcg0iUn6TtHIKAmypXNU")
+client = genai.Client(api_key=api_key)
 
 # Use the requested model
 MODEL_ID = "gemini-2.0-flash"
 
 import time
 
-def generate_question(role: str, type: str, category: str, history: list, difficulty: str = "Medium", context: dict = None):
+def generate_question(
+    role: str, 
+    type: str, 
+    category: str, 
+    history: list, 
+    difficulty: str = "Medium", 
+    context: dict = None,
+    topics: list = None,
+    focus_areas: list = None,
+    question_index: int = 1,
+    total_questions: int = 15
+):
+    """
+    Generate an interview question based on comprehensive parameters.
+    
+    Args:
+        role: Target role (e.g., "Software Engineer")
+        type: Interview type (Behavioral, Technical, Case Study)
+        category: Category/topic of question
+        history: Previous Q&A history
+        difficulty: Easy, Medium, Hard, Mixed
+        context: Dict with prev_q, prev_a for adaptive logic
+        topics: List of selected topics to focus on
+        focus_areas: List of focus areas for the role
+        question_index: Current question number (1-15)
+        total_questions: Total questions in interview (default 15)
+    """
     
     prev_q = context.get('prev_q') if context else None
     prev_a = context.get('prev_a') if context else None
+    
+    # Build topics string for the prompt
+    topics_str = ", ".join(topics) if topics else category
+    focus_areas_str = ", ".join(focus_areas) if focus_areas else "General knowledge"
+    
+    # Determine actual difficulty for this question (for Mixed difficulty)
+    if difficulty == "Mixed":
+        # Adaptive difficulty: start easy, gradually increase
+        if question_index <= 5:
+            actual_difficulty = "Easy"
+        elif question_index <= 10:
+            actual_difficulty = "Medium"
+        else:
+            actual_difficulty = "Hard"
+    else:
+        actual_difficulty = difficulty
 
     prompt = f"""
-    You are an expert technical interviewer for a {role} position. 
-    The interview type is {type} and current category is {category}.
-    Target Difficulty: {difficulty}.
-
-    Your task is to generate ONE interview question.
+    You are an expert technical interviewer for a {role} position conducting a {type} interview.
     
-    Context History (Last few questions):
-    {history[-3:] if history else "None"}
-
-    Previous Interaction (ADAPTIVE LOGIC):
-    Previous Question: {prev_q}
-    Previous Answer: {prev_a}
+    CONTEXT:
+    - Position: {role}
+    - Interview Type: {type}
+    - Topics: {topics_str}
+    - Focus Areas: {focus_areas_str}
+    - Question {question_index} of {total_questions}
+    - Difficulty Level: {actual_difficulty}
     
-    Requirements:
-    1. The question must be relevant to {category}.
-    2. ADAPTIVE LOGIC: 
-       - If the previous answer was good/detailed, ask a deeper, more advanced follow-up question.
-       - If the previous answer was weak/wrong, ask a simpler foundational question to check basics.
-       - If no previous context, ask a standard {difficulty} question.
-    3. Do NOT repeat any questions from the context history.
-    4. Keep it concise, clear, and professional.
-    5. Output ONLY the question text. No preamble.
+    QUESTION HISTORY (Last few Q&A):
+    {json.dumps(history[-3:]) if history else "None - This is the first question"}
+    
+    PREVIOUS INTERACTION (for adaptive follow-ups):
+    Previous Question: {prev_q if prev_q else "N/A"}
+    Candidate's Answer: {prev_a if prev_a else "N/A"}
+    
+    REQUIREMENTS:
+    1. Generate a {actual_difficulty} level interview question for {role}
+    2. Question must be relevant to one of these topics: {topics_str}
+    3. Align with focus area(s): {focus_areas_str}
+    4. ADAPTIVE LOGIC:
+       - If previous answer was strong/detailed → ask deeper, follow-up question
+       - If previous answer was weak/generic → ask foundational question
+       - If no previous context → ask a standalone {actual_difficulty} question
+    5. Avoid repeating any questions from the history
+    6. Keep it concise, clear, and professional (2-3 sentences max)
+    7. Output ONLY the question text. No explanations, no preamble, no markdown.
     """
     
     retries = 3

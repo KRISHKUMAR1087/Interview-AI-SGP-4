@@ -4,7 +4,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 api_key = os.getenv("GEMINI_API_KEY")
-genai.configure(api_key="AIzaSyAJ03oMsRVscyJPcg0iUn6TtHIKAmypXNU")
+if not api_key:
+    raise ValueError("GEMINI_API_KEY not found in environment variables")
+genai.configure(api_key=api_key)
 
 model_name = "gemini-2.0-flash"
 print(f"Testing Gemini model: {model_name}")

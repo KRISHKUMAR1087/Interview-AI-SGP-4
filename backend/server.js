@@ -6,6 +6,7 @@ const db = require('./src/config/db');
 // Import Routes
 const authRoutes = require('./src/routes/authRoutes');
 const interviewRoutes = require('./src/routes/interviewRoutes');
+const sarvamRoutes = require('./src/routes/sarvamRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -20,6 +21,11 @@ app.get('/', (req, res) => {
   res.send('AI Interview Pro Backend is Running');
 });
 
+// Health Check Endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', service: 'Node Backend', port: PORT });
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', require('./src/routes/adminRoutes'));
@@ -30,6 +36,7 @@ app.use('/api/courses', require('./src/routes/courseRoutes'));
 app.use('/api/compiler', require('./src/routes/compilerRoutes'));
 app.use('/api/dsa', require('./src/routes/dsaRoutes'));
 app.use('/api/voice', require('./src/routes/voiceRoutes'));
+app.use('/api/sarvam', sarvamRoutes);
 
 
 
