@@ -99,12 +99,12 @@ export default function InterviewSession() {
     disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12', 'alt+tab', 'ctrl+t', 'ctrl+shift+t']
   });
 
-  // Update violation count from hook
+  // Update violation count from hook - Auto-increment like seconds timer
   useEffect(() => {
     if (!isLoading) {
       const interval = setInterval(() => {
         setViolationCount(getViolationCount());
-      }, 500);
+      }, 1000); // Update every 1 second like a timer
       return () => clearInterval(interval);
     }
   }, [isLoading, getViolationCount]);

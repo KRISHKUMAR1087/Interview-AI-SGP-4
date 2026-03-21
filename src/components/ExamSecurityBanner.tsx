@@ -73,14 +73,22 @@ export const ExamSecurityBanner = ({
             </Badge>
 
             {/* Violation Count */}
-            {showViolationCount && violationCount > 0 && (
-              <Badge
-                variant="destructive"
-                className="flex items-center gap-1 animate-pulse"
+            {showViolationCount && (
+              <motion.div
+                key={violationCount}
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 200, damping: 10 }}
               >
-                <AlertTriangle className="w-3 h-3" />
-                {violationCount} Violation{violationCount !== 1 ? 's' : ''}
-              </Badge>
+                <Badge
+                  variant={violationCount > 0 ? "destructive" : "secondary"}
+                  className={`flex items-center gap-1 ${violationCount > 0 ? 'animate-pulse' : ''} font-mono font-bold text-sm`}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span className="tabular-nums">{violationCount.toString().padStart(2, '0')}</span>
+                  {violationCount === 0 ? ' Safe' : ` Violation${violationCount !== 1 ? 's' : ''}`}
+                </Badge>
+              </motion.div>
             )}
           </div>
         </AlertDescription>

@@ -106,12 +106,12 @@ const DSARound = () => {
     disabledKeybinds: ['ctrl+r', 'ctrl+c', 'ctrl+v', 'ctrl+shift+i', 'ctrl+shift+c', 'ctrl+shift+j', 'f12']
   });
 
-  // Update violation count from hook
+  // Update violation count from hook - Auto-increment like seconds timer
   useEffect(() => {
     if (examStarted) {
       const interval = setInterval(() => {
         setViolationCount(getViolationCount());
-      }, 500);
+      }, 1000); // Update every 1 second like a timer
       return () => clearInterval(interval);
     }
   }, [examStarted, getViolationCount]);
