@@ -1,0 +1,12 @@
+config:
+  target: "http://localhost:3001"
+  phases:
+    - duration: 30
+      arrivalRate: 3
+scenarios:
+  - flow:
+    - get:
+        url: "/api/health"
+    - post:
+        url: "/api/interviews/start"
+        json: {role: "frontend"}
